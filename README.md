@@ -1,0 +1,133 @@
+# ✈️ Tráfico aéreo en torno a SCL — Prototipo Big Data con Kafka y Spark en AWS
+
+**Examen final Big Data · Universidad de Las Américas (UDLA) · Modalidad presencial**
+
+| | |
+|---|---|
+| **Integrantes** | Brandon Cabrera — sección 401 · *(agregar integrantes si el equipo tiene más personas)* |
+| **Dashboard Looker Studio** | 🔗 **[COMPLETAR: enlace público del informe](https://lookerstudio.google.com/)** |
+| **Informe técnico (PDF)** | [`docs/informe_tecnico.pdf`](docs/informe_tecnico.pdf) |
+| **Repositorio base** | Fork de [juliopez/Hadoop](https://github.com/juliopez/Hadoop) — documentación original en [`README_infraestructura.md`](README_infraestructura.md) |
+
+---
+
+## 1. Problema y API
+
+**Problema:** monitorear la actividad del espacio aéreo cercano al Aeropuerto Internacional Arturo Merino Benítez (SCL): cuántas aeronaves operan, en qué fase de vuelo están y qué aerolíneas concentran la actividad.
+
+**API:** [airplanes.live REST API](https://airplanes.live/api-guide) (`/v2/point/{lat}/{lon}/{radio}`), alimentada por receptores ADS-B comunitarios. Entrega en JSON, por cada aeronave: identificador ICAO (`hex`), número de vuelo (`flight`), matrícula, tipo, altitud barométrica o `"ground"`, velocidad sobre tierra, rumbo, tasa vertical y posición. No requiere clave (sin credenciales en el repositorio), está limitada a 1 consulta/segundo y es de uso no comercial. Se consulta un radio de 150 NM alrededor de SCL (-33.393, -70.786).
+
+Alternativa compatible ante una caída: `API_BASE=https://api.adsb.lol/v2` (mismo formato).
+
+## 2. Arquitectura
+
+```
+                 AWS EC2 (Ubuntu)
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Anfitrión (Python 3 + venv)                 Docker (fork juliopez/Hadoop)│
+│  ┌────────────────────┐   JSON    ┌──────────────┐                         │
+│  │ productor_vuelos.py │─────────▶│ kafka        │ tópico vuelos_scl (3 p.)│
+│  │ cada 15 s consulta  │  clave=   └──────┬───────┘                         │
+│  │ airplanes.live      │  icao24          │ kafka:9092                      │
+│  └─────────▲──────────┘           ┌──────▼──────────────────────────────┐  │
+│            │ HTTPS                │ spark-master (Spark 2.4.0)           │  │
+│   API airplanes.live              │ 1) vuelos_streaming.py (Structured   │  │
+│                                   │    Streaming) → /datos/vuelos/eventos│  │
+│  ┌────────────────────┐           │ 2) vuelos_indicadores.py (batch)     │  │
+│  │ publicar_sheets.py  │◀── lee ──│    → /datos/vuelos/indicadores       │  │
+│  └─────────┬──────────┘  volumen  └──────────────────────────────────────┘  │
+│            │             ./proyecto_vuelos/datos ⇄ /datos (persistente)     │
+└────────────┼─────────────────────────────────────────────────────────────┘
+             ▼ Google Sheets API (cuenta de servicio)
+      Google Sheets (pestañas resumen, fases, aerolineas, serie) ──▶ Looker Studio
+```
+
+## 3. Indicadores (calculados en Spark)
+
+| # | Indicador | Cálculo en Spark (`vuelos_indicadores.py`) | Visualización |
+|---|---|---|---|
+| 1 | **Distribución de fases de vuelo** | `fase_vuelo` se deriva en el streaming (en tierra / ascenso ≥ +500 ft/min / descenso ≤ −500 ft/min / crucero ≥ 20.000 ft / nivelado bajo). En batch: `groupBy(fase_vuelo)` → observaciones, aeronaves distintas y % del total | Gráfico circular o de barras |
+| 2 | **Actividad por aerolínea** | `codigo_aerolinea` = prefijo OACI del callsign (`LAN`, `SKU`, `JAT`…; `GEN` si no es vuelo comercial). En batch: `countDistinct(icao24)`, `countDistinct(callsign)`, altitud y velocidad promedio en vuelo | Barras por aerolínea |
+| + | Resumen y serie temporal | KPI del corte (aeronaves únicas, capturas, % en tierra…) y aeronaves por captura | Tarjetas y serie temporal |
+
+Control de calidad: se descartan mensajes sin identificador o con coordenadas inválidas; se eliminan duplicados por `(icao24, ts_captura)`; el job imprime validaciones (la suma por fase y por aerolínea debe igualar el total de observaciones).
+
+## 4. Estructura del repositorio
+
+```
+proyecto_vuelos/
+├── productor/            productor_vuelos.py (API → Kafka), requirements.txt
+├── spark/                vuelos_streaming.py (Kafka → JSON), vuelos_indicadores.py (JSON → indicadores)
+├── publicacion/          publicar_sheets.py (JSON → Google Sheets), requirements.txt
+├── scripts/              verificar_entorno, crear_topico, iniciar_streaming, ver_mensajes,
+│                         calcular_indicadores, exportar_resultados, ciclo_automatico (.sh)
+├── infraestructura/      volumenes_spark_master.md (cambio aplicado en docker-compose.yml)
+├── ejemplos_json/        JSON reales producidos por Spark (muestra)
+└── datos/                (no versionado) salida persistente montada en /datos
+docs/                     informe_tecnico.pdf, img/ (evidencias)
+docker-compose.yml        infraestructura del curso + volúmenes /app y /datos en spark-master
+```
+
+## 5. Ubicación de los JSON
+
+| Contenido | Dentro de `spark-master` | En la instancia EC2 |
+|---|---|---|
+| Eventos enriquecidos (streaming) | `/datos/vuelos/eventos/part-*.json` | `proyecto_vuelos/datos/vuelos/eventos/` |
+| Checkpoints | `/datos/vuelos/checkpoint_eventos`, `checkpoint_consola` | `proyecto_vuelos/datos/vuelos/` |
+| Indicadores | `/datos/vuelos/indicadores/<tabla>_json/part-*.json` (y `_csv`) | `proyecto_vuelos/datos/vuelos/indicadores/` |
+
+`/datos` es un volumen *bind mount*: los archivos permanecen al detener Spark, al detener el contenedor y aun si se recrea. Muestras en [`proyecto_vuelos/ejemplos_json/`](proyecto_vuelos/ejemplos_json/).
+
+## 6. Reproducción
+
+Requisitos: instancia EC2 Ubuntu con Docker y Docker Compose, Python 3 con `venv`, y el fork clonado. Si Docker exige `sudo`, anteponer `DOCKER="sudo docker"` a los scripts.
+
+```bash
+# 0. Infraestructura (desde la raíz del fork)
+mkdir -p proyecto_vuelos/datos
+docker compose up -d                         # o solo los servicios necesarios
+./proyecto_vuelos/scripts/verificar_entorno.sh
+
+# 1. Tópico Kafka
+./proyecto_vuelos/scripts/crear_topico.sh
+
+# 2. Entorno Python del anfitrión (una vez)
+python3 -m venv ~/vuelos-venv && source ~/vuelos-venv/bin/activate
+pip install -r proyecto_vuelos/productor/requirements.txt -r proyecto_vuelos/publicacion/requirements.txt
+
+# 3. Terminal A: Spark Structured Streaming (Kafka → JSON)
+./proyecto_vuelos/scripts/iniciar_streaming.sh
+
+# 4. Terminal B: productor (API → Kafka)
+source ~/vuelos-venv/bin/activate
+python proyecto_vuelos/productor/productor_vuelos.py --capturas 20 --intervalo 15
+
+# 5. Indicadores en Spark (batch)
+./proyecto_vuelos/scripts/calcular_indicadores.sh
+
+# 6. Publicación en Google Sheets (una vez o automática)
+export SHEET_ID="<id de la hoja>"
+export GOOGLE_CREDENCIALES="$HOME/credenciales/sheets-sa.json"   # fuera del repo
+python proyecto_vuelos/publicacion/publicar_sheets.py
+./proyecto_vuelos/scripts/ciclo_automatico.sh 120                # recalcula + publica cada 120 s
+
+# 7. Muestras JSON para el repositorio
+./proyecto_vuelos/scripts/exportar_resultados.sh
+```
+
+**Publicación manual (alternativa):** importar en Google Sheets (Archivo → Importar) los `part-*.csv` de `proyecto_vuelos/datos/vuelos/indicadores/<tabla>_csv/`, una pestaña por tabla con los mismos nombres.
+
+## 7. Dashboard
+
+Fuente: Google Sheets con las pestañas `resumen`, `fases`, `aerolineas`, `serie`, actualizadas por `publicar_sheets.py`. Visualizaciones: tarjetas KPI (resumen), distribución de fases (indicador 1), actividad por aerolínea (indicador 2) y aeronaves por captura (serie). Looker Studio solo visualiza: todos los valores provienen de Spark.
+
+## 8. Limitaciones
+
+- La cobertura depende de los receptores ADS-B voluntarios; aeronaves sin transpondedor ADS-B o fuera de cobertura no aparecen.
+- La fase de vuelo es una clasificación por umbrales, no un dato oficial; el código de aerolínea se infiere del callsign.
+- Cada captura es una instantánea REST; el intervalo de 15 s fija la resolución temporal.
+- Los indicadores son un corte batch sobre lo acumulado; el dashboard depende de la frescura del conector de Looker Studio.
+
+## 9. Seguridad
+
+No se publican contraseñas, tokens, claves `.pem` ni credenciales de AWS o Google. La clave de la cuenta de servicio se guarda fuera del repositorio y `.gitignore` excluye `datos/` y archivos de credenciales.
