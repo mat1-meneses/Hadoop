@@ -95,6 +95,9 @@ services:
     networks:
       net_pet:
         ipv4_address: 172.27.1.10
+    volumes:
+      - ./proyecto_vuelos/spark:/app:ro
+      - ./proyecto_vuelos/datos:/datos
 
   spark-worker:
     image: bde2020/spark-worker:2.4.0-hadoop2.7
