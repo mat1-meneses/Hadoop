@@ -85,8 +85,17 @@ docker-compose.yml        infraestructura del curso + volúmenes /app y /datos e
 Requisitos: instancia EC2 Ubuntu con Docker y Docker Compose, Python 3 con `venv`, y el fork clonado. Si Docker exige `sudo`, anteponer `DOCKER="sudo docker"` a los scripts.
 
 ```bash
+
+
 # 1. Ir al directorio del proyecto
 cd ~/Hadoop
+
+#1.0. crear los topicos (este comando crea el topico "vuelos_scl" con 3 particiones dentro de kafka)
+cd ~/Hadoop
+./proyecto_vuelos/scripts/crear_topico.sh
+
+#1.0.1 ver la descripción del topico
+source proyecto_vuelos/scripts/config.sh && $DOCKER exec "$KAFKA_CONTAINER" bash -lc "$(comando_kafka_topics) --bootstrap-server localhost:9092 --describe --topic $KAFKA_TOPIC"
 
 # 1.1. Crear el entorno virtual en tu carpeta personal
 python3 -m venv ~/vuelos-venv
