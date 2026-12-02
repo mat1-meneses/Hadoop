@@ -85,36 +85,91 @@ docker-compose.yml        infraestructura del curso + volúmenes /app y /datos e
 Requisitos: instancia EC2 Ubuntu con Docker y Docker Compose, Python 3 con `venv`, y el fork clonado. Si Docker exige `sudo`, anteponer `DOCKER="sudo docker"` a los scripts.
 
 ```bash
-# 0. Infraestructura (desde la raíz del fork)
-mkdir -p proyecto_vuelos/datos
-docker compose up -d                         # o solo los servicios necesarios
+# 1. Ir al directorio del proyecto
+cd ~/Hadoop
+
+# 2. Levantar los contenedores de Zookeeper, Kafka y Spark
+docker compose up -d
+
+# 3. Verificar que los contenedores estén corriendo
+docker ps --format 'table {{.Names}}\t{{.Status}}'
+
+# 4. Configurar la API alternativa (adsb.lol) como variable de entorno
+export API_BASE=https://api.adsb.lol/v2
+
+# 5. Probar conectividad directa a la API en un radio de 150 NM de SCL
+curl -s https://api.adsb.lol/v2/point/-33.393/-70.786/150 | head -c 300
+
+# 6. Verificar estado del entorno (Kafka, volúmenes /app y /datos en Spark)
 ./proyecto_vuelos/scripts/verificar_entorno.sh
 
-# 1. Tópico Kafka
+# 7. Crear el tópico 'vuelos_scl' en Kafka (si la instancia se reinició limpia)
 ./proyecto_vuelos/scripts/crear_topico.sh
 
-# 2. Entorno Python del anfitrión (una vez)
-python3 -m venv ~/vuelos-venv && source ~/vuelos-venv/bin/activate
-pip install -r proyecto_vuelos/productor/requirements.txt -r proyecto_vuelos/publicacion/requirements.txt
 
-# 3. Terminal A: Spark Structured Streaming (Kafka → JSON)
+**Ingesta en tiempo real**
+
+#Terminal A
+
+cd ~/Hadoop
+
+# Inicia el procesamiento en micro-lotes desde Kafka hacia archivos JSON
 ./proyecto_vuelos/scripts/iniciar_streaming.sh
 
-# 4. Terminal B: productor (API → Kafka)
-source ~/vuelos-venv/bin/activate
-python proyecto_vuelos/productor/productor_vuelos.py --capturas 20 --intervalo 15
+#Terminal B
 
-# 5. Indicadores en Spark (batch)
+cd ~/Hadoop
+
+# Activar el entorno virtual de Python con las librerías de Kafka y requests
+source ~/vuelos-venv/bin/activate
+
+# Definir la API alternativa en esta segunda sesión SSH
+export API_BASE=https://api.adsb.lol/v2
+
+# Ejecutar 4 capturas cada 15 segundos para demostrar la ingesta en vivo
+python proyecto_vuelos/productor/productor_vuelos.py --capturas 4 --intervalo 15
+
+# Inspeccionar 3 mensajes crudos directamente desde el tópico de Kafka (partición, offset, clave y JSON)
+./proyecto_vuelos/scripts/ver_mensajes.sh 3
+
+**Persistencia y Cálculo de Indicadores Batch**
+
+# 1. Listar los archivos JSON persistidos en el volumen montado
+ls -lh proyecto_vuelos/datos/vuelos/eventos/ | head
+
+# 2. Mostrar 1 registro JSON completo para evidenciar trazabilidad (kafka_particion, kafka_offset)
+head -n 1 proyecto_vuelos/datos/vuelos/eventos/part-*.json
+
+# 3. Ejecutar el trabajo Batch en Spark para deduplicar y calcular los indicadores
 ./proyecto_vuelos/scripts/calcular_indicadores.sh
 
-# 6. Publicación en Google Sheets (una vez o automática)
-export SHEET_ID="<id de la hoja>"
-export GOOGLE_CREDENCIALES="$HOME/credenciales/sheets-sa.json"   # fuera del repo
-python proyecto_vuelos/publicacion/publicar_sheets.py
-./proyecto_vuelos/scripts/ciclo_automatico.sh 120                # recalcula + publica cada 120 s
-
-# 7. Muestras JSON para el repositorio
+# 4. Generar el resumen de archivos y muestras JSON en ejemplos_json/
 ./proyecto_vuelos/scripts/exportar_resultados.sh
+
+
+**Exportación de CSV para Google Sheets y Looker Studio**
+
+# 1. Crear carpeta de exportación (si no existe) y copiar los 4 CSV generados por Spark
+mkdir -p ~/exportacion_vuelos
+cp proyecto_vuelos/datos/vuelos/indicadores/resumen_csv/part-*.csv ~/exportacion_vuelos/resumen.csv
+cp proyecto_vuelos/datos/vuelos/indicadores/fases_csv/part-*.csv ~/exportacion_vuelos/fases.csv
+cp proyecto_vuelos/datos/vuelos/indicadores/aerolineas_csv/part-*.csv ~/exportacion_vuelos/aerolineas.csv
+cp proyecto_vuelos/datos/vuelos/indicadores/serie_csv/part-*.csv ~/exportacion_vuelos/serie.csv
+
+# 2. Guardar la marca de tiempo actual del corte
+date -u "+%Y-%m-%d %H:%M:%S UTC" > ~/exportacion_vuelos/corte.txt
+
+# 3. Verificar en consola que los CSV tienen los datos nuevos
+head -n 5 ~/exportacion_vuelos/*.csv
+
+# 4. Copiar la carpeta al usuario 'ubuntu' para poder descargarla por SCP
+cp -r ~/exportacion_vuelos /home/ubuntu/ && chown -R ubuntu:ubuntu /home/ubuntu/exportacion_vuelos
+
+**Descargar los archivos en tu computador**
+
+#Descargar la carpeta actualizada con los 4 CSV desde EC2 a tu PC
+scp -i TU_KEY.pem -r ubuntu@IP_publica:/home/ubuntu/exportacion_vuelos .
+
 ```
 
 **Publicación manual (alternativa):** importar en Google Sheets (Archivo → Importar) los `part-*.csv` de `proyecto_vuelos/datos/vuelos/indicadores/<tabla>_csv/`, una pestaña por tabla con los mismos nombres.
