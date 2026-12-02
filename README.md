@@ -88,6 +88,15 @@ Requisitos: instancia EC2 Ubuntu con Docker y Docker Compose, Python 3 con `venv
 # 1. Ir al directorio del proyecto
 cd ~/Hadoop
 
+# 1.1. Crear el entorno virtual en tu carpeta personal
+python3 -m venv ~/vuelos-venv
+
+# 1.2. Activar el entorno virtual
+source ~/vuelos-venv/bin/activate
+
+# 1.3. Instalar las librerías necesarias (kafka-python, requests, etc.)
+pip install -r proyecto_vuelos/productor/requirements.txt -r proyecto_vuelos/publicacion/requirements.txt
+
 # 2. Levantar los contenedores de Zookeeper, Kafka y Spark
 docker compose up -d
 
