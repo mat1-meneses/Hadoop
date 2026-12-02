@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| **Integrantes** | Brandon Cabrera — sección 401 · *(agregar integrantes si el equipo tiene más personas)* |
-| **Dashboard Looker Studio** | 🔗 **[COMPLETAR: enlace público del informe](https://lookerstudio.google.com/)** |
+| **Integrantes** | Brandon Cabrera — Yerko Moscoso — Matías Meneses  |
+| **Dashboard Looker Studio** | 🔗 https://datastudio.google.com/reporting/c9b8d53a-9fc4-42ab-a379-f0e84d57b2bc |
 | **Informe técnico (PDF)** | [`docs/informe_tecnico.pdf`](docs/informe_tecnico.pdf) |
 | **Repositorio base** | Fork de [juliopez/Hadoop](https://github.com/juliopez/Hadoop) — documentación original en [`README_infraestructura.md`](README_infraestructura.md) |
 
@@ -17,7 +17,9 @@
 
 **API:** [airplanes.live REST API](https://airplanes.live/api-guide) (`/v2/point/{lat}/{lon}/{radio}`), alimentada por receptores ADS-B comunitarios. Entrega en JSON, por cada aeronave: identificador ICAO (`hex`), número de vuelo (`flight`), matrícula, tipo, altitud barométrica o `"ground"`, velocidad sobre tierra, rumbo, tasa vertical y posición. No requiere clave (sin credenciales en el repositorio), está limitada a 1 consulta/segundo y es de uso no comercial. Se consulta un radio de 150 NM alrededor de SCL (-33.393, -70.786).
 
-Alternativa compatible ante una caída: `API_BASE=https://api.adsb.lol/v2` (mismo formato).
+Alternativa compatible ante una caída: `API_BASE=https://api.adsb.lol/v2` .
+
+**Hubo un bloqueo al usar la 1era API por lo que para este proyecto se uso la segunda alternativa**
 
 ## 2. Arquitectura
 
