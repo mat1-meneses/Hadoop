@@ -6,7 +6,7 @@
 |---|---|
 | **Integrantes** | Brandon Cabrera — Yerko Moscoso — Matías Meneses  |
 | **Dashboard Looker Studio** | 🔗 https://datastudio.google.com/reporting/c9b8d53a-9fc4-42ab-a379-f0e84d57b2bc |
-| **Informe técnico (PDF)** | [`docs/informe_tecnico.pdf`](docs/informe_tecnico.pdf) |
+| **Informe técnico (PDF)** | [Ver informe técnico (PDF)](informe_tecnico.pdf) |
 | **Repositorio base** | Fork de [juliopez/Hadoop](https://github.com/juliopez/Hadoop) — documentación original en [`README_infraestructura.md`](README_infraestructura.md) |
 
 ---
